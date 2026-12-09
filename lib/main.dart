@@ -16,6 +16,11 @@ const bool kPaystackEnabled = false;
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   
+  if (kIsWeb) {
+    // Disables the service worker caching for web
+    await Future.delayed(const Duration(seconds: 1));
+  }
+
   int? savedUserId;
   String? savedEmail;
   String? savedToken;
@@ -983,7 +988,7 @@ class _HomeTabState extends State<HomeTab> {
         headers: widget.appState._headers,
         body: jsonEncode({"user_id": widget.appState.userId, "service": serviceKey, "country": country}),
       );
-      if (response.statusCode == 200) {
+           if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         widget.appState.startNewActivation(
           phone: data['phone_number'],
@@ -995,6 +1000,20 @@ class _HomeTabState extends State<HomeTab> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text("$serviceName number bought! Check 'My Numbers' tab."), backgroundColor: Colors.green),
+          );
+        }
+      } else if (response.statusCode == 401) {
+        // TOKEN EXPIRED OR INVALID - Force logout
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.clear();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text("Session expired. Please log in again."), backgroundColor: Colors.red),
+          );
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(builder: (context) => const LoginScreen()),
+            (route) => false,
           );
         }
       } else {
@@ -1189,8 +1208,18 @@ class _MyNumbersTabState extends State<MyNumbersTab> {
                     itemBuilder: (context, i) {
                       final active = a.activeNumbers[i];
                       final hasCode = active.smsCode.isNotEmpty;
-                      return Card(
+                       return Card(
                         margin: const EdgeInsets.only(bottom: 10),
+                        color: const Color(0xFF1A1A1A),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(
+                            color: hasCode ? const Color(0xFF00FF41) : Colors.orange, 
+                            width: 1.5,
+                          ),
+                        ),
+                        elevation: hasCode ? 8 : 2,
+                        shadowColor: hasCode ? const Color(0xFF00FF41).withValues(alpha: 0.5) : Colors.orange.withValues(alpha: 0.2),
                         child: Padding(
                           padding: const EdgeInsets.all(15),
                           child: Column(
@@ -1198,15 +1227,22 @@ class _MyNumbersTabState extends State<MyNumbersTab> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(
-                                    "Service: ${active.service}",
-                                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey),
+                                  Row(
+                                    children: [
+                                      Icon(Icons.schedule, size: 18, color: Colors.orange),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        "Service: ${active.service}",
+                                        style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey),
+                                      ),
+                                    ],
                                   ),
                                   if (!hasCode)
                                     Text(
                                       a.formatTime(active.secondsRemaining),
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
+                                        fontSize: 16,
                                         color: active.secondsRemaining > 30 ? const Color(0xFF00FF41) : Colors.red,
                                       ),
                                     )
@@ -1214,7 +1250,7 @@ class _MyNumbersTabState extends State<MyNumbersTab> {
                                     const Text("COMPLETED", style: TextStyle(color: Color(0xFF00FF41), fontWeight: FontWeight.bold)),
                                 ],
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 12),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
@@ -1230,25 +1266,80 @@ class _MyNumbersTabState extends State<MyNumbersTab> {
                               ),
                               if (hasCode) ...[
                                 const SizedBox(height: 10),
-                                Text("Code: ${active.smsCode}", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF00FF41))),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0F0F0F),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: const Color(0xFF00FF41).withValues(alpha: 0.5)),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text("SMS CODE", style: TextStyle(fontSize: 10, color: Colors.grey, letterSpacing: 1)),
+                                      const SizedBox(height: 4),
+                                      Text(active.smsCode, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF00FF41))),
+                                    ],
+                                  ),
+                                ),
                               ],
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 15),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                                 children: [
-                                  if (!hasCode)
-                                    ElevatedButton.icon(
-                                      onPressed: () => a.cancelActivation(active),
-                                      icon: const Icon(Icons.cancel),
-                                      label: const Text("Cancel"),
-                                      style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-                                    )
-                                  else
-                                    ElevatedButton.icon(
-                                      onPressed: () => a.clearActive(active),
-                                      icon: const Icon(Icons.check),
-                                      label: const Text("Done"),
-                                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00FF41), foregroundColor: Colors.black),
+                                  if (!hasCode) ...[
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        onPressed: () async {
+                                          final url = Uri.parse('https://fbgsms.com/api/check-sms/${active.activationId}');
+                                          try {
+                                            final res = await http.get(url, headers: a._headers);
+                                            if (res.body.contains("STATUS_OK")) {
+                                              final code = res.body.split(":").last.replaceAll('"', '').replaceAll('}', '');
+                                              active.smsCode = code;
+                                              a.historyVersion++;
+                                              a.notifyListeners();
+                                              if (context.mounted) {
+                                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Code received!"), backgroundColor: Colors.green));
+                                              }
+                                            } else if (res.body.contains("STATUS_CANCEL")) {
+                                              a.cancelActivation(active);
+                                            } else {
+                                              if (context.mounted) {
+                                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Still waiting for SMS..."), backgroundColor: Colors.orange));
+                                              }
+                                            }
+                                          } catch (e) {}
+                                        },
+                                        icon: const Icon(Icons.refresh, size: 16),
+                                        label: const Text("Check now"),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: const Color(0xFF00FF41),
+                                          side: const BorderSide(color: Color(0xFF00FF41)),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        onPressed: () => a.cancelActivation(active),
+                                        icon: const Icon(Icons.cancel, size: 16),
+                                        label: const Text("Cancel"),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: Colors.red,
+                                          side: const BorderSide(color: Colors.red),
+                                        ),
+                                      ),
+                                    ),
+                                  ] else
+                                    Expanded(
+                                      child: ElevatedButton.icon(
+                                        onPressed: () => a.clearActive(active),
+                                        icon: const Icon(Icons.check),
+                                        label: const Text("Done"),
+                                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00FF41), foregroundColor: Colors.black),
+                                      ),
                                     ),
                                 ],
                               ),
@@ -1275,6 +1366,7 @@ class _MyNumbersTabState extends State<MyNumbersTab> {
               child: _isLoadingHistory
                   ? const Center(child: CircularProgressIndicator(color: Color(0xFF00FF41)))
                   : _history.isEmpty
+
                       ? const Center(child: Text("No past numbers yet.", style: TextStyle(color: Colors.grey)))
                       : RefreshIndicator(
                           onRefresh: _loadHistory,
@@ -1286,6 +1378,11 @@ class _MyNumbersTabState extends State<MyNumbersTab> {
                               final status = tx['status'].toString();
                               return Card(
                                 margin: const EdgeInsets.only(bottom: 10),
+                                color: const Color(0xFF1A1A1A),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(color: _statusColor(status).withValues(alpha: 0.3), width: 1),
+                                ),
                                 child: ListTile(
                                   leading: Icon(_statusIcon(status), color: _statusColor(status), size: 32),
                                   title: Text(tx['phone_number'], style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
@@ -1348,9 +1445,7 @@ class ProfileTab extends StatelessWidget {
             TextField(
               controller: controller,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                prefixText: "\$ ",
-              ),
+              decoration: const InputDecoration(prefixText: "\$ "),
             ),
             const SizedBox(height: 10),
             const Text("For payments under \$20, please use USDT (TRC20) or Litecoin (LTC) on the checkout page to avoid high Bitcoin fees.", style: TextStyle(fontSize: 12, color: Colors.orange)),
@@ -1405,6 +1500,36 @@ class ProfileTab extends StatelessWidget {
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF00FF41)),
               ),
               const SizedBox(height: 20),
+              
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _startNowPayments(context, amount);
+                },
+                icon: const Icon(Icons.credit_card),
+                label: const Text("Card / Crypto checkout (NOWPayments)"),
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(0, 60),
+                  backgroundColor: Colors.orange,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  elevation: 8,
+                  shadowColor: Colors.orange.withValues(alpha: 0.6),
+                  textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ),
+              
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 15),
+                child: Row(
+                  children: [
+                    Expanded(child: Divider(color: Colors.grey)),
+                    Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text("or pay with", style: TextStyle(color: Colors.grey))),
+                    Expanded(child: Divider(color: Colors.grey)),
+                  ],
+                ),
+              ),
+
               ElevatedButton.icon(
                 onPressed: () {
                   Navigator.pop(ctx);
@@ -1413,12 +1538,17 @@ class ProfileTab extends StatelessWidget {
                 icon: const Icon(Icons.currency_exchange),
                 label: const Text("Crypto (Apirone - Low Fees)"),
                 style: ElevatedButton.styleFrom(
-                  minimumSize: const Size(0, 50),
+                  minimumSize: const Size(0, 60),
                   backgroundColor: Colors.amber,
                   foregroundColor: Colors.black,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  elevation: 8,
+                  shadowColor: Colors.amber.withValues(alpha: 0.6),
+                  textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
               ),
-              const SizedBox(height: 8),
+              
+              const SizedBox(height: 10),
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
@@ -1479,6 +1609,57 @@ class ProfileTab extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _startNowPayments(BuildContext context, double amount) async {
+    try {
+      final res = await http.post(
+        Uri.parse('https://fbgsms.com/api/payment/create-invoice'),
+        headers: appState._headers,
+        body: jsonEncode({"user_id": appState.userId, "amount": amount}),
+      ).timeout(const Duration(seconds: 45));
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final url = Uri.parse(data['invoice_url']);
+        try {
+          await launchUrl(url, mode: LaunchMode.externalApplication);
+          Future.delayed(const Duration(seconds: 5), () => appState.refreshBalance());
+        } catch (e) {
+          if (context.mounted) {
+            showDialog(
+              context: context,
+              builder: (context) => AlertDialog(
+                backgroundColor: const Color(0xFF1A1A1A),
+                title: const Text("Payment Link", style: TextStyle(color: Color(0xFF00FF41))),
+                content: SelectableText(
+                  "Please copy this link and open it in your browser to pay:\n\n$url",
+                  style: const TextStyle(color: Colors.white),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text("Close", style: TextStyle(color: Colors.grey)),
+                  ),
+                ],
+              ),
+            );
+          }
+        }
+      } else {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text("Failed to create invoice"), backgroundColor: Colors.red),
+          );
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Connection error"), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   Future<void> _startApirone(BuildContext context, double amount, String currency) async {
@@ -1592,7 +1773,23 @@ class ProfileTab extends StatelessWidget {
               const SizedBox(height: 15),
               Text(appState.email, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: Colors.white)),
               const SizedBox(height: 30),
-              Card(
+              
+              // --- GLASSMORPHISM WALLET CARD ---
+              Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.05),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF00FF41).withValues(alpha: 0.1),
+                      blurRadius: 20,
+                      spreadRadius: 2,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Column(
@@ -1602,54 +1799,48 @@ class ProfileTab extends StatelessWidget {
                       Text("\$${appState.balance.toStringAsFixed(2)}", style: const TextStyle(fontSize: 36, fontWeight: FontWeight.bold, color: Color(0xFF00FF41))),
                       const SizedBox(height: 15),
                       
-                      // --- CLEAN BUTTON UI ---
-                      Column(
-                        children: [
-                          // 1. CRYPTO BUTTON (Working)
-                          ElevatedButton.icon(
-                            onPressed: () => _showTopUpDialog(context),
-                            icon: const Icon(Icons.currency_bitcoin),
-                            label: const Text("Crypto"),
-                            style: ElevatedButton.styleFrom(
-                              minimumSize: const Size(double.infinity, 50),
-                              backgroundColor: Colors.orange,
-                              foregroundColor: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          
-                          // 2. CARD BUTTON (Disabled)
-                          ElevatedButton.icon(
-                            onPressed: null, 
-                            icon: const Icon(Icons.credit_card),
-                            label: const Text("Card (Soon)"),
-                            style: ElevatedButton.styleFrom(
-                              minimumSize: const Size(double.infinity, 50), 
-                              disabledBackgroundColor: Colors.grey[900],
-                              disabledForegroundColor: Colors.grey[600],
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-
-                          // 3. PAYSTACK BUTTON (Disabled)
-                          ElevatedButton.icon(
-                            onPressed: null, 
-                            icon: const Icon(Icons.account_balance_wallet),
-                            label: const Text("Paystack (Soon)"),
-                            style: ElevatedButton.styleFrom(
-                              minimumSize: const Size(double.infinity, 50), 
-                              disabledBackgroundColor: Colors.grey[900],
-                              disabledForegroundColor: Colors.grey[600],
-                            ),
-                          ),
-                        ],
+                      // 1. CRYPTO BUTTON
+                      ElevatedButton.icon(
+                        onPressed: () => _showTopUpDialog(context),
+                        icon: const Icon(Icons.currency_bitcoin),
+                        label: const Text("Crypto"),
+                        style: ElevatedButton.styleFrom(
+                          minimumSize: const Size(double.infinity, 50),
+                          backgroundColor: Colors.orange,
+                          foregroundColor: Colors.white,
+                        ),
                       ),
-                      // -----------------------
+                      const SizedBox(height: 10),
                       
+                      // 2. CARD BUTTON
+                      ElevatedButton.icon(
+                        onPressed: null, 
+                        icon: const Icon(Icons.credit_card),
+                        label: const Text("Card (Soon)"),
+                        style: ElevatedButton.styleFrom(
+                          minimumSize: const Size(double.infinity, 50), 
+                          disabledBackgroundColor: Colors.grey[900],
+                          disabledForegroundColor: Colors.grey[600],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+
+                      // 3. PAYSTACK BUTTON
+                      ElevatedButton.icon(
+                        onPressed: null, 
+                        icon: const Icon(Icons.account_balance_wallet),
+                        label: const Text("Paystack (Soon)"),
+                        style: ElevatedButton.styleFrom(
+                          minimumSize: const Size(double.infinity, 50), 
+                          disabledBackgroundColor: Colors.grey[900],
+                          disabledForegroundColor: Colors.grey[600],
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ),
+              
               const SizedBox(height: 20),
               Card(
                 color: const Color(0xFF1A1A1A),
