@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:async';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 // Change this to 2004 ONLY when you build the next APK
@@ -13,9 +14,21 @@ const int kCurrentVersionCode = 2003;
 /// Set this to true ONLY after Paystack Live Keys are in Render
 const bool kPaystackEnabled = false;
 
+final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   
+const AndroidInitializationSettings initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
+const InitializationSettings initializationSettings = InitializationSettings(android: initializationSettingsAndroid);
+await flutterLocalNotificationsPlugin.initialize(initializationSettings);
+
+// Request permission for Android 13+
+final androidImplementation = flutterLocalNotificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+if (androidImplementation != null) {
+  await androidImplementation.requestNotificationsPermission();
+}
+
   if (kIsWeb) {
     // Disables the service worker caching for web
     await Future.delayed(const Duration(seconds: 1));
@@ -652,6 +665,24 @@ class MainAppState extends ChangeNotifier {
       else { active.secondsRemaining--; notifyListeners(); }
     });
 
+Future<void> _showNotification(String service, String code) async {
+  const AndroidNotificationDetails androidPlatformChannelSpecifics = AndroidNotificationDetails(
+    'sms_channel', 'SMS Notifications',
+    channelDescription: 'Notifications for incoming SMS codes',
+    importance: Importance.max,
+    priority: Priority.high,
+    ticker: 'ticker',
+  );
+  const NotificationDetails platformChannelSpecifics = NotificationDetails(android: androidPlatformDetails);
+  
+  await flutterLocalNotificationsPlugin.show(
+    0,
+    'SMS Code Received!',
+    'Your $service code is: $code',
+    platformChannelSpecifics,
+  );
+}
+
     active.pollingTimer = Timer.periodic(const Duration(seconds: 5), (timer) async {
       if (active.activationId.isEmpty || active.smsCode.isNotEmpty) { timer.cancel(); return; }
       final url = Uri.parse('https://fbgsms.com/api/check-sms/${active.activationId}');
@@ -660,6 +691,12 @@ class MainAppState extends ChangeNotifier {
         if (response.body.contains("STATUS_OK")) {
           final code = response.body.split(":").last.replaceAll('"', '').replaceAll('}', '');
           active.smsCode = code;
+            active.smsCode = code;
+  historyVersion++;
+  active.pollingTimer?.cancel();
+  
+  // Trigger the notification
+  _showNotification(active.service, code);
           historyVersion++;
           active.pollingTimer?.cancel();
           active.timeoutTimer?.cancel();
