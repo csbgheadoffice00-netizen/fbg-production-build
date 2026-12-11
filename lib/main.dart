@@ -842,11 +842,12 @@ void _showUpdateDialog(String url) {
               const SizedBox(width: 10),
             ],
           ),
-          body: IndexedStack(
+                    body: IndexedStack(
             index: _currentTab,
             children: [
               HomeTab(appState: _appState),
               MyNumbersTab(appState: _appState),
+              EmailTab(appState: _appState), // <--- NEW TAB
               ProfileTab(appState: _appState),
             ],
           ),
@@ -858,7 +859,8 @@ void _showUpdateDialog(String url) {
             },
             items: const [
               BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
-              BottomNavigationBarItem(icon: Icon(Icons.phone_android), label: "My Numbers"),
+              BottomNavigationBarItem(icon: Icon(Icons.phone_android), label: "Numbers"),
+              BottomNavigationBarItem(icon: Icon(Icons.email), label: "Emails"), // <--- NEW TAB
               BottomNavigationBarItem(icon: Icon(Icons.person), label: "Profile"),
             ],
           ),
@@ -2139,6 +2141,59 @@ class _CountryPickerSheetState extends State<CountryPickerSheet> {
         widget.onSelected(id, name);
         Navigator.pop(context);
       },
+    );
+  }
+}
+
+// ============== EMAIL TAB (COMING SOON) ==============
+class EmailTab extends StatelessWidget {
+  final MainAppState appState;
+  const EmailTab({super.key, required this.appState});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(30.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: const Color(0xFF00FF41).withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFF00FF41).withValues(alpha: 0.3), width: 2),
+              ),
+              child: const Icon(Icons.mark_email_unread, size: 60, color: Color(0xFF00FF41)),
+            ),
+            const SizedBox(height: 24),
+            const Text(
+              "Temporary Emails",
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              "Generate temporary email addresses to receive verification codes without exposing your personal email. This feature is coming very soon!",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, color: Colors.white70),
+            ),
+            const SizedBox(height: 30),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.orange.withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.orange),
+              ),
+              child: const Text(
+                "COMING SOON",
+                style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, letterSpacing: 2),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
