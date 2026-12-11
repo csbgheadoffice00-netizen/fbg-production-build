@@ -673,7 +673,7 @@ Future<void> _showNotification(String service, String code) async {
     priority: Priority.high,
     ticker: 'ticker',
   );
-  const NotificationDetails platformChannelSpecifics = NotificationDetails(android: androidPlatformDetails);
+  NotificationDetails platformChannelSpecifics = NotificationDetails(android: androidPlatformDetails);
   
   await flutterLocalNotificationsPlugin.show(
     0,
